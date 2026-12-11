@@ -6,8 +6,9 @@ const CHANNEL = "8f15bca1-a791-43b3-8c00-e6f89ff514a0";
 const BODY_LIMIT = 96 * 1024;
 const $ = id => document.getElementById(id);
 const status = message => { $("status").textContent = message; };
-let device, channel, connecting = false, sending = false;
+let device, channel, connecting = false, sending = false, routeUploading = false;
 let places = [];
+let gpsWatch = null, phoneFix = null, gpsWrite = null;
 
 try { $("key").value = localStorage.getItem("vandat.geoapify") || ""; } catch {}
 const launch = new URLSearchParams(location.hash.slice(1));
@@ -24,6 +25,10 @@ function connection(message) {
 
 function disconnected() {
   channel = null;
+  if (gpsWatch !== null) navigator.geolocation.clearWatch(gpsWatch);
+  gpsWatch = null;
+  phoneFix = null;
+  $("gps").textContent = "GPS iPhone tạm ngừng.";
   connection("Đã ngắt BLE. Đang chờ kết nối lại.");
 }
 
@@ -41,6 +46,7 @@ async function attach(candidate) {
     const service = await gatt.getPrimaryService(SERVICE);
     channel = await service.getCharacteristic(CHANNEL);
     connection("Đã kết nối VANDAT qua BLE.");
+    startPhoneGps();
     if (sharedPending && $("key").value.trim()) {
       sharedPending = false;
       try {
@@ -148,6 +154,9 @@ async function geoapify(path, args) {
 }
 
 function currentPosition() {
+  if (phoneFix && Date.now() - phoneFix.timestamp < 10000) {
+    return Promise.resolve({lat: phoneFix.coords.latitude, lon: phoneFix.coords.longitude});
+  }
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) { reject(Error("Trình duyệt chưa cung cấp GPS.")); return; }
     navigator.geolocation.getCurrentPosition(
@@ -156,6 +165,56 @@ function currentPosition() {
       {enableHighAccuracy: true, timeout: 20000, maximumAge: 15000}
     );
   });
+}
+
+function writeBle(ble, packet) {
+  return ble.writeValueWithResponse ? ble.writeValueWithResponse(packet) : ble.writeValue(packet);
+}
+
+function startPhoneGps() {
+  if (gpsWatch !== null) return;
+  if (!navigator.geolocation) {
+    $("gps").textContent = "Bluefy chưa cung cấp GPS.";
+    return;
+  }
+  $("gps").textContent = "Đang lấy GPS iPhone…";
+  gpsWatch = navigator.geolocation.watchPosition(
+    position => {
+      if (position.coords.accuracy > 80) return;
+      phoneFix = position;
+      sendPhoneGps();
+    },
+    () => { $("gps").textContent = "Chưa có GPS. Cấp quyền Vị trí chính xác cho Bluefy."; },
+    {enableHighAccuracy:true, timeout:20000, maximumAge:5000}
+  );
+}
+
+function gpsPacket(coords) {
+  const packet = new DataView(new ArrayBuffer(11));
+  packet.setUint8(0, 4);
+  packet.setInt32(1, Math.round(coords.latitude * 1e7), true);
+  packet.setInt32(5, Math.round(coords.longitude * 1e7), true);
+  const speed = coords.speed;
+  packet.setUint16(9, Number.isFinite(speed) && speed >= 0 && speed < 655
+    ? Math.round(speed * 100) : 65535, true);
+  return packet;
+}
+
+function sendPhoneGps() {
+  if (!channel || routeUploading || gpsWrite || document.hidden || !phoneFix) return;
+  if (Date.now() - phoneFix.timestamp > 12000) {
+    $("gps").textContent = "Đang chờ cập nhật GPS iPhone…";
+    return;
+  }
+  const ble = channel;
+  gpsWrite = writeBle(ble, gpsPacket(phoneFix.coords))
+    .then(() => {
+      if (channel === ble) $("gps").textContent = "Đang gửi GPS iPhone qua BLE.";
+    })
+    .catch(() => {
+      if (channel === ble) $("gps").textContent = "Chưa gửi được GPS qua BLE.";
+    })
+    .finally(() => { gpsWrite = null; });
 }
 
 $("destination").oninput = () => {
@@ -201,7 +260,7 @@ function compactRoute(data) {
 
 async function sendRoute(target, bytes, ble) {
   if (bytes.length > BODY_LIMIT) throw Error("Tuyến vượt 96 KB. Hãy chia thành hai chặng.");
-  const write = value => ble.writeValueWithResponse ? ble.writeValueWithResponse(value) : ble.writeValue(value);
+  const write = value => writeBle(ble, value);
   const read = async () => (await ble.readValue()).getUint8(0);
   const begin = new DataView(new ArrayBuffer(13));
   begin.setUint8(0, 1);
@@ -214,6 +273,7 @@ async function sendRoute(target, bytes, ble) {
   const packet = new Uint8Array(chunk + 1);
   packet[0] = 2;
   let offset = 0;
+  let lastGps = Date.now();
   while (offset < bytes.length) {
     const slice = bytes.subarray(offset, offset + chunk);
     packet.set(slice, 1);
@@ -221,6 +281,11 @@ async function sendRoute(target, bytes, ble) {
     offset += slice.length;
     if (offset % (chunk * 24) === 0 || offset === bytes.length) {
       if (await read() !== 1) throw Error("Đường truyền BLE dừng khi gửi tuyến. Hãy kết nối lại rồi thử.");
+      const now = Date.now();
+      if (phoneFix && now - lastGps >= 2000 && now - phoneFix.timestamp <= 12000) {
+        await write(gpsPacket(phoneFix.coords));
+        lastGps = now;
+      }
       status("Đang gửi BLE · " + Math.floor(100 * offset / bytes.length) + "%");
     }
   }
@@ -251,16 +316,21 @@ $("route").onsubmit = async event => {
       waypoints: start.lat + "," + start.lon + "|" + target.lat + "," + target.lon,
       mode:"motorcycle", details:"instruction_details", format:"geojson"
     });
+    routeUploading = true;
+    if (gpsWrite) await gpsWrite;
     await sendRoute(target, compactRoute(data), ble);
     status("ESP32 đã nhận tuyến. Xem bản đồ trên LCD.");
   } catch (error) { status(error.message || "Gửi tuyến BLE thất bại."); }
   finally {
     sending = false;
+    routeUploading = false;
     connection(channel ? "Đã kết nối VANDAT qua BLE." : "Chưa kết nối BLE.");
+    sendPhoneGps();
   }
 };
 
 connection(navigator.bluetooth ? "Chưa kết nối BLE." : "Hãy mở trang bằng Bluefy qua HTTPS.");
 document.addEventListener("visibilitychange", reconnect);
 setInterval(reconnect, 5000);
+setInterval(sendPhoneGps, 2000);
 reconnect();

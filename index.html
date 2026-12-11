@@ -18,13 +18,14 @@
     output{display:block;padding:12px 0;color:#a9d8e6;min-height:1.5em}
     small{color:#acbbcb}
   </style>
-  <script defer src="app.js?v=3"></script>
+  <script defer src="app.js?v=4"></script>
 </head>
 <body>
 <main>
   <h1>VANDAT · Dẫn đường</h1>
   <button id="connect" type="button">Kết nối ESP32</button>
   <output id="connection">Đang kiểm tra Bluetooth…</output>
+  <output id="gps" aria-live="polite">GPS chưa kết nối.</output>
   <form id="route">
     <label for="key">API key Geoapify</label>
     <input id="key" type="password" autocomplete="off" spellcheck="false" required>
@@ -33,7 +34,7 @@
     <button id="search" type="button">Tìm địa điểm</button>
     <label id="resultsLabel" for="results" hidden>Chọn địa điểm</label>
     <select id="results" hidden></select>
-    <button id="send" class="primary" disabled>Lấy GPS và gửi tuyến</button>
+    <button id="send" class="primary" disabled>Gửi điểm đến</button>
   </form>
   <output id="status" role="status" aria-live="polite"></output>
   <small>Dữ liệu địa điểm và tuyến từ Geoapify / OpenStreetMap. Bản đồ nền nằm trên thẻ SD.</small>
