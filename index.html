@@ -18,7 +18,7 @@
     output{display:block;padding:12px 0;color:#a9d8e6;min-height:1.5em}
     small{color:#acbbcb}
   </style>
-  <script defer src="app.js?v=4"></script>
+  <script defer src="app.js?v=5"></script>
 </head>
 <body>
 <main>
@@ -27,17 +27,12 @@
   <output id="connection">Đang kiểm tra Bluetooth…</output>
   <output id="gps" aria-live="polite">GPS chưa kết nối.</output>
   <form id="route">
-    <label for="key">API key Geoapify</label>
-    <input id="key" type="password" autocomplete="off" spellcheck="false" required>
     <label for="destination">Điểm đến</label>
-    <input id="destination" placeholder="Tên nơi đến, tọa độ hoặc link bản đồ" required>
-    <button id="search" type="button">Tìm địa điểm</button>
-    <label id="resultsLabel" for="results" hidden>Chọn địa điểm</label>
-    <select id="results" hidden></select>
+    <input id="destination" placeholder="Vĩ độ, kinh độ hoặc link có tọa độ" required>
     <button id="send" class="primary" disabled>Gửi điểm đến</button>
   </form>
   <output id="status" role="status" aria-live="polite"></output>
-  <small>Dữ liệu địa điểm và tuyến từ Geoapify / OpenStreetMap. Bản đồ nền nằm trên thẻ SD.</small>
+  <small>Màn hình vẽ đường thẳng đến đích trên bản đồ SD.</small>
 </main>
 </body>
 </html>

@@ -3,14 +3,11 @@
 const SYGIC = "dd3f0ad1-6239-4e1f-81f1-91f6c9f01d86";
 const SERVICE = "8f15bca0-a791-43b3-8c00-e6f89ff514a0";
 const CHANNEL = "8f15bca1-a791-43b3-8c00-e6f89ff514a0";
-const BODY_LIMIT = 96 * 1024;
 const $ = id => document.getElementById(id);
 const status = message => { $("status").textContent = message; };
-let device, channel, connecting = false, sending = false, routeUploading = false;
-let places = [];
+let device, channel, connecting = false, sending = false;
 let gpsWatch = null, phoneFix = null, gpsWrite = null;
 
-try { $("key").value = localStorage.getItem("vandat.geoapify") || ""; } catch {}
 const launch = new URLSearchParams(location.hash.slice(1));
 const shared = launch.get("destination") ||
                new URLSearchParams(location.search).get("destination");
@@ -47,11 +44,11 @@ async function attach(candidate) {
     channel = await service.getCharacteristic(CHANNEL);
     connection("Đã kết nối VANDAT qua BLE.");
     startPhoneGps();
-    if (sharedPending && $("key").value.trim()) {
+    if (sharedPending) {
       sharedPending = false;
       try {
-        if (typeof destinationInput(shared) === "string") $("search").click();
-        else $("route").requestSubmit();
+        if (typeof destinationInput(shared) !== "string") $("route").requestSubmit();
+        else status("Link chỉ có tên địa điểm. Hãy dán tọa độ của điểm đó.");
       } catch (error) { status(error.message); }
     }
   } catch {
@@ -131,40 +128,7 @@ function destinationInput(text) {
       return coordinates(label) || label;
     }
   }
-  throw Error("Link này chưa có điểm đến đọc được. Dán tọa độ hoặc tên địa điểm.");
-}
-
-function apiKey() {
-  const key = $("key").value.trim();
-  if (!key) throw Error("Nhập API key Geoapify.");
-  try { localStorage.setItem("vandat.geoapify", key); } catch {}
-  return key;
-}
-
-async function geoapify(path, args) {
-  const url = new URL(path, "https://api.geoapify.com");
-  url.search = new URLSearchParams({...args, apiKey: apiKey()});
-  let reply;
-  try { reply = await fetch(url, {referrerPolicy:"strict-origin-when-cross-origin", cache:"no-store"}); }
-  catch { throw Error("Chưa gọi được Geoapify. Kiểm tra Internet trên iPhone."); }
-  if (reply.status === 401)
-    throw Error("Geoapify 401: kiểm tra API key và cho phép origin https://vandal112.github.io trong MyProjects.");
-  if (!reply.ok) throw Error("Geoapify báo lỗi " + reply.status + ". Kiểm tra khóa hoặc điểm đến.");
-  return reply.json();
-}
-
-function currentPosition() {
-  if (phoneFix && Date.now() - phoneFix.timestamp < 10000) {
-    return Promise.resolve({lat: phoneFix.coords.latitude, lon: phoneFix.coords.longitude});
-  }
-  return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) { reject(Error("Trình duyệt chưa cung cấp GPS.")); return; }
-    navigator.geolocation.getCurrentPosition(
-      ({coords}) => resolve({lat: coords.latitude, lon: coords.longitude}),
-      () => reject(Error("Chưa lấy được GPS. Cho phép Vị trí chính xác cho Bluefy.")),
-      {enableHighAccuracy: true, timeout: 20000, maximumAge: 15000}
-    );
-  });
+  throw Error("Link này chưa có điểm đến đọc được. Dán tọa độ của điểm đến.");
 }
 
 function writeBle(ble, packet) {
@@ -201,7 +165,7 @@ function gpsPacket(coords) {
 }
 
 function sendPhoneGps() {
-  if (!channel || routeUploading || gpsWrite || document.hidden || !phoneFix) return;
+  if (!channel || sending || gpsWrite || document.hidden || !phoneFix) return;
   if (Date.now() - phoneFix.timestamp > 12000) {
     $("gps").textContent = "Đang chờ cập nhật GPS iPhone…";
     return;
@@ -217,87 +181,7 @@ function sendPhoneGps() {
     .finally(() => { gpsWrite = null; });
 }
 
-$("destination").oninput = () => {
-  sharedPending = false;
-  places = [];
-  $("results").hidden = $("resultsLabel").hidden = true;
-};
-
-$("search").onclick = async () => {
-  const input = $("destination").value.trim();
-  try {
-    const target = destinationInput(input);
-    if (typeof target !== "string") { status("Đã đọc tọa độ. Bấm lấy GPS và gửi tuyến."); return; }
-    if (target.length < 3) throw Error("Nhập tối thiểu ba ký tự.");
-    status("Đang tìm địa điểm…");
-    const result = await geoapify("/v1/geocode/search", {text:target, filter:"countrycode:vn", limit:"8", lang:"vi"});
-    if ($("destination").value.trim() !== input) return;
-    places = (result.features || []).map(({geometry, properties}) => ({
-      lat: geometry.coordinates[1], lon: geometry.coordinates[0], label: properties.formatted
-    }));
-    $("results").replaceChildren(...places.map((place, index) => new Option(place.label, index)));
-    $("results").hidden = $("resultsLabel").hidden = !places.length;
-    status(places.length ? "Chọn đúng địa điểm rồi gửi tuyến." : "Chưa tìm thấy địa điểm.");
-  } catch (error) { status(error.message); }
-};
-
-function compactRoute(data) {
-  const feature = data.features?.[0];
-  const geometry = feature?.geometry;
-  const legs = feature?.properties?.legs;
-  if (geometry?.type !== "MultiLineString" || geometry.coordinates.length !== 1 ||
-      legs?.length !== 1 || !Array.isArray(legs[0].steps)) throw Error("Geoapify chưa trả tuyến phù hợp.");
-  const points = geometry.coordinates[0].map(([lon, lat]) => [
-    Math.round(lon * 1e5) / 1e5, Math.round(lat * 1e5) / 1e5
-  ]);
-  return new TextEncoder().encode(JSON.stringify({route:{features:[{
-    geometry:{type:"MultiLineString", coordinates:[points]},
-    properties:{legs:[{steps:legs[0].steps.map(step => ({
-      from_index:step.from_index, instruction:{type:step.instruction?.type || ""}
-    }))}]}
-  }]}}));
-}
-
-async function sendRoute(target, bytes, ble) {
-  if (bytes.length > BODY_LIMIT) throw Error("Tuyến vượt 96 KB. Hãy chia thành hai chặng.");
-  const write = value => writeBle(ble, value);
-  const read = async () => (await ble.readValue()).getUint8(0);
-  const begin = new DataView(new ArrayBuffer(13));
-  begin.setUint8(0, 1);
-  begin.setUint32(1, bytes.length, true);
-  begin.setInt32(5, Math.round(target.lat * 1e5), true);
-  begin.setInt32(9, Math.round(target.lon * 1e5), true);
-  await write(begin);
-  if (await read() !== 1) throw Error("ESP32 chưa sẵn sàng nhận tuyến.");
-  const chunk = 19;
-  const packet = new Uint8Array(chunk + 1);
-  packet[0] = 2;
-  let offset = 0;
-  let lastGps = Date.now();
-  while (offset < bytes.length) {
-    const slice = bytes.subarray(offset, offset + chunk);
-    packet.set(slice, 1);
-    await write(packet.subarray(0, slice.length + 1));
-    offset += slice.length;
-    if (offset % (chunk * 24) === 0 || offset === bytes.length) {
-      if (await read() !== 1) throw Error("Đường truyền BLE dừng khi gửi tuyến. Hãy kết nối lại rồi thử.");
-      const now = Date.now();
-      if (phoneFix && now - lastGps >= 2000 && now - phoneFix.timestamp <= 12000) {
-        await write(gpsPacket(phoneFix.coords));
-        lastGps = now;
-      }
-      status("Đang gửi BLE · " + Math.floor(100 * offset / bytes.length) + "%");
-    }
-  }
-  await write(Uint8Array.of(3));
-  for (let attempt = 0; attempt < 60; ++attempt) {
-    const state = await read();
-    if (state === 4) return;
-    if (state === 5) throw Error("ESP32 chưa lưu được tuyến. Thử điểm gần hơn và kiểm tra log COM14 nếu vẫn lỗi.");
-    await new Promise(resolve => setTimeout(resolve, 300));
-  }
-  throw Error("Chưa nhận xác nhận lưu tuyến từ ESP32.");
-}
+$("destination").oninput = () => { sharedPending = false; };
 
 $("route").onsubmit = async event => {
   event.preventDefault();
@@ -306,24 +190,21 @@ $("route").onsubmit = async event => {
   sending = true;
   connection("Đã kết nối VANDAT qua BLE.");
   try {
-    apiKey();
-    const target = places[Number($("results").value)] || destinationInput($("destination").value.trim());
-    if (typeof target === "string") throw Error("Bấm Tìm địa điểm rồi chọn kết quả.");
-    status("Đang lấy GPS iPhone…");
-    const start = await currentPosition();
-    status("Đang tính tuyến xe máy…");
-    const data = await geoapify("/v1/routing", {
-      waypoints: start.lat + "," + start.lon + "|" + target.lat + "," + target.lon,
-      mode:"motorcycle", details:"instruction_details", format:"geojson"
-    });
-    routeUploading = true;
+    const target = destinationInput($("destination").value.trim());
+    if (!target || typeof target === "string") throw Error("Nhập vĩ độ, kinh độ hoặc link có tọa độ.");
     if (gpsWrite) await gpsWrite;
-    await sendRoute(target, compactRoute(data), ble);
-    status("ESP32 đã nhận tuyến. Xem bản đồ trên LCD.");
-  } catch (error) { status(error.message || "Gửi tuyến BLE thất bại."); }
-  finally {
+    const packet = new DataView(new ArrayBuffer(9));
+    packet.setUint8(0, 5);
+    packet.setInt32(1, Math.round(target.lat * 1e7), true);
+    packet.setInt32(5, Math.round(target.lon * 1e7), true);
+    await writeBle(ble, packet);
+    const reply = await ble.readValue();
+    if (reply.getUint8(0) !== 4) throw Error("ESP32 chưa xác nhận tọa độ điểm đến.");
+    status("ESP32 đã nhận điểm đến.");
+  } catch (error) {
+    status(error.message || "Gửi điểm đến thất bại.");
+  } finally {
     sending = false;
-    routeUploading = false;
     connection(channel ? "Đã kết nối VANDAT qua BLE." : "Chưa kết nối BLE.");
     sendPhoneGps();
   }
