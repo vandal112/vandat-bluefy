@@ -208,33 +208,27 @@ async function sendRoute(target, bytes, ble) {
   begin.setUint32(1, bytes.length, true);
   begin.setInt32(5, Math.round(target.lat * 1e5), true);
   begin.setInt32(9, Math.round(target.lon * 1e5), true);
-  const start = async () => {
-    await write(begin);
-    if (await read() !== 1) throw Error("ESP32 chưa sẵn sàng nhận tuyến.");
-  };
-  await start();
-  const packet = new Uint8Array(181);
+  await write(begin);
+  if (await read() !== 1) throw Error("ESP32 chưa sẵn sàng nhận tuyến.");
+  const chunk = 19;
+  const packet = new Uint8Array(chunk + 1);
   packet[0] = 2;
-  let chunk = 180;
-  if (bytes.length > 19) {
-    packet.set(bytes.subarray(0, chunk), 1);
-    try { await write(packet.subarray(0, Math.min(chunk, bytes.length) + 1)); }
-    catch { chunk = 19; await start(); }
-  }
-  let offset = chunk === 180 && bytes.length > 19 ? Math.min(chunk, bytes.length) : 0;
+  let offset = 0;
   while (offset < bytes.length) {
     const slice = bytes.subarray(offset, offset + chunk);
     packet.set(slice, 1);
     await write(packet.subarray(0, slice.length + 1));
     offset += slice.length;
-    if (offset % (chunk * 12) === 0 || offset === bytes.length)
+    if (offset % (chunk * 24) === 0 || offset === bytes.length) {
+      if (await read() !== 1) throw Error("Đường truyền BLE dừng khi gửi tuyến. Hãy kết nối lại rồi thử.");
       status("Đang gửi BLE · " + Math.floor(100 * offset / bytes.length) + "%");
+    }
   }
   await write(Uint8Array.of(3));
   for (let attempt = 0; attempt < 60; ++attempt) {
     const state = await read();
     if (state === 4) return;
-    if (state === 5) throw Error("ESP32 từ chối tuyến. Kiểm tra thẻ SD.");
+    if (state === 5) throw Error("ESP32 chưa lưu được tuyến. Thử điểm gần hơn và kiểm tra log COM14 nếu vẫn lỗi.");
     await new Promise(resolve => setTimeout(resolve, 300));
   }
   throw Error("Chưa nhận xác nhận lưu tuyến từ ESP32.");
