@@ -139,8 +139,10 @@ async function geoapify(path, args) {
   const url = new URL(path, "https://api.geoapify.com");
   url.search = new URLSearchParams({...args, apiKey: apiKey()});
   let reply;
-  try { reply = await fetch(url, {referrerPolicy:"no-referrer", cache:"no-store"}); }
+  try { reply = await fetch(url, {referrerPolicy:"strict-origin-when-cross-origin", cache:"no-store"}); }
   catch { throw Error("Chưa gọi được Geoapify. Kiểm tra Internet trên iPhone."); }
+  if (reply.status === 401)
+    throw Error("Geoapify 401: kiểm tra API key và cho phép origin https://vandal112.github.io trong MyProjects.");
   if (!reply.ok) throw Error("Geoapify báo lỗi " + reply.status + ". Kiểm tra khóa hoặc điểm đến.");
   return reply.json();
 }
