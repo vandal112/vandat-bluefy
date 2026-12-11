@@ -10,9 +10,11 @@ let device, channel, connecting = false, sending = false;
 let places = [];
 
 try { $("key").value = localStorage.getItem("vandat.geoapify") || ""; } catch {}
-const shared = new URLSearchParams(location.hash.slice(1)).get("destination") ||
+const launch = new URLSearchParams(location.hash.slice(1));
+const shared = launch.get("destination") ||
                new URLSearchParams(location.search).get("destination");
 if (shared) $("destination").value = shared;
+let sharedPending = Boolean(shared && launch.get("send") === "1");
 
 function connection(message) {
   $("connection").textContent = message;
@@ -39,6 +41,13 @@ async function attach(candidate) {
     const service = await gatt.getPrimaryService(SERVICE);
     channel = await service.getCharacteristic(CHANNEL);
     connection("Đã kết nối VANDAT qua BLE.");
+    if (sharedPending && $("key").value.trim()) {
+      sharedPending = false;
+      try {
+        if (typeof destinationInput(shared) === "string") $("search").click();
+        else $("route").requestSubmit();
+      } catch (error) { status(error.message); }
+    }
   } catch {
     channel = null;
     connection("Chưa kết nối được. Đưa iPhone gần ESP32 và thử lại.");
@@ -91,13 +100,15 @@ function destinationInput(text) {
   const host = url.hostname.toLowerCase();
   if (host === "maps.apple.com" || host.endsWith(".maps.apple.com")) {
     const query = url.searchParams;
+    const coordinate = query.get("coordinate");
+    if (coordinate && coordinates(coordinate)) return coordinates(coordinate);
     const name = query.get("destination") || query.get("daddr") || query.get("address") ||
                  query.get("q") || query.get("query") || query.get("name");
     if (name && !/^(dropped pin|marked location)$/i.test(name)) return coordinates(name) || name;
     const pin = query.get("coordinate") || query.get("ll");
     if (pin && coordinates(pin)) return coordinates(pin);
   }
-  if (/^(?:www\.|maps\.)?google\.[a-z.]+$/.test(host)) {
+  if (/^(?:www\.|maps\.)?google\.(?:com|com\.vn)$/.test(host)) {
     const name = url.searchParams.get("destination") || url.searchParams.get("query") ||
                  url.searchParams.get("q");
     if (name) return coordinates(name) || name;
@@ -106,6 +117,11 @@ function destinationInput(text) {
       const marker = url.pathname.match(/!3d(-?[\d.]+)!4d(-?[\d.]+)/);
       if (marker && coordinates(marker.slice(1).join(","))) return coordinates(marker.slice(1).join(","));
       const label = decodeURIComponent(place[1]).replace(/\+/g, " ");
+      return coordinates(label) || label;
+    }
+    const directions = url.pathname.match(/\/maps\/dir\/[^/]*\/([^/@][^/]*)/);
+    if (directions) {
+      const label = decodeURIComponent(directions[1]).replace(/\+/g, " ");
       return coordinates(label) || label;
     }
   }
@@ -141,6 +157,7 @@ function currentPosition() {
 }
 
 $("destination").oninput = () => {
+  sharedPending = false;
   places = [];
   $("results").hidden = $("resultsLabel").hidden = true;
 };
