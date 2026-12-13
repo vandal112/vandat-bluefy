@@ -31,7 +31,7 @@ function disconnected() {
   gpsWatch = null;
   phoneFix = null;
   $("gps").textContent = "GPS iPhone tạm ngừng.";
-  connection("Đã ngắt BLE. Đang chờ kết nối lại.");
+  connection("Đã mất tín hiệu ESP32. Mở lại Bluefy khi ở gần để kết nối.");
 }
 
 async function attach(candidate) {
@@ -215,7 +215,7 @@ function gpsPacket(coords) {
 }
 
 function sendPhoneGps() {
-  if (!channel || sending || gpsWrite || controlWrite || document.hidden || !phoneFix) return;
+  if (!channel || sending || gpsWrite || controlWrite || !phoneFix) return;
   if (Date.now() - phoneFix.timestamp > 12000) {
     $("gps").textContent = "Đang chờ cập nhật GPS iPhone…";
     return;
@@ -261,7 +261,11 @@ $("route").onsubmit = async event => {
 };
 
 connection(navigator.bluetooth ? "Chưa kết nối BLE." : "Hãy mở trang bằng Bluefy qua HTTPS.");
-document.addEventListener("visibilitychange", reconnect);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  reconnect();
+  sendPhoneGps();
+});
 setInterval(reconnect, 5000);
 setInterval(sendPhoneGps, 2000);
 reconnect();
