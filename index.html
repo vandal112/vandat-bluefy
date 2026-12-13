@@ -19,8 +19,9 @@
     input[type=range]{accent-color:#76e1fb;touch-action:pan-y;margin:0;min-height:44px}
     output{display:block;padding:12px 0;color:#a9d8e6;min-height:1.5em}
     small{color:#acbbcb}
+    a{color:#76e1fb}
   </style>
-  <script defer src="app.js?v=7"></script>
+  <script defer src="app.js?v=8"></script>
 </head>
 <body>
 <main>
@@ -37,10 +38,11 @@
   <input id="zoom" type="range" min="-100" max="100" step="1" value="0" disabled>
   <form id="route">
     <label for="destination">Điểm đến</label>
-    <input id="destination" placeholder="Vĩ độ, kinh độ hoặc link có tọa độ" required>
+    <input id="destination" placeholder="(vĩ độ, kinh độ) hoặc link Google Maps" required>
     <button id="send" class="primary" disabled>Gửi điểm đến</button>
   </form>
   <output id="status" role="status" aria-live="polite"></output>
+  <p><a href="Gui-den-VANDAT.shortcut" download="Gui den VANDAT.shortcut">Cài Phím tắt chia sẻ từ Google Maps</a></p>
   <small>ESP32 dùng dữ liệu đường trên thẻ SD để tính tuyến đến đích.</small>
 </main>
 </body>

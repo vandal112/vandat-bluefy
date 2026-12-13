@@ -94,7 +94,9 @@ $("connect").onclick = async () => {
 };
 
 function coordinates(text) {
-  const match = text.trim().match(/^([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)$/);
+  let value = text.trim();
+  if (value.startsWith("(") && value.endsWith(")")) value = value.slice(1, -1).trim();
+  const match = value.match(/^([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)$/);
   if (!match) return null;
   const [lat, lon] = match.slice(1).map(Number);
   return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? {lat, lon} : null;
@@ -106,6 +108,8 @@ function destinationInput(text) {
   if (!/^https?:\/\//i.test(text)) return text;
   const url = new URL(text);
   const host = url.hostname.toLowerCase();
+  if (host === "maps.app.goo.gl" || host === "goo.gl")
+    throw Error("Đây là link rút gọn. Trong Google Maps, dùng Chia sẻ → Gui den VANDAT, hoặc dán tọa độ.");
   if (host === "maps.apple.com" || host.endsWith(".maps.apple.com")) {
     const query = url.searchParams;
     const coordinate = query.get("coordinate");
@@ -120,7 +124,7 @@ function destinationInput(text) {
     const name = url.searchParams.get("destination") || url.searchParams.get("query") ||
                  url.searchParams.get("q");
     if (name) return coordinates(name) || name;
-    const place = url.pathname.match(/\/maps\/place\/([^/]+)/);
+    const place = url.pathname.match(/\/maps\/(?:place|search)\/([^/]+)/);
     if (place) {
       const marker = url.pathname.match(/!3d(-?[\d.]+)!4d(-?[\d.]+)/);
       if (marker && coordinates(marker.slice(1).join(","))) return coordinates(marker.slice(1).join(","));
