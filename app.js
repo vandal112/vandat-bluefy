@@ -9,11 +9,36 @@ let device, channel, connecting = false, sending = false;
 let gpsWatch = null, phoneFix = null, gpsWrite = null;
 let controlWrite = null, zoomTimer = null, previewBusy = false;
 
-const launch = new URLSearchParams(location.hash.slice(1));
-const shared = launch.get("destination") ||
-               new URLSearchParams(location.search).get("destination");
-if (shared) $("destination").value = shared;
-let sharedPending = Boolean(shared && launch.get("send") === "1");
+let sharedPending = false;
+
+function formatDestination(point) {
+  return point.lat.toFixed(7) + ", " + point.lon.toFixed(7);
+}
+
+function sendSharedDestination() {
+  if (!sharedPending || !channel || sending) return;
+  sharedPending = false;
+  $("route").requestSubmit();
+}
+
+function acceptSharedDestination() {
+  const launch = new URLSearchParams(location.hash.slice(1));
+  const shared = launch.get("destination") || new URLSearchParams(location.search).get("destination");
+  if (!shared) return;
+  sharedPending = false;
+  $("destination").value = shared;
+  try {
+    const point = destinationInput(shared);
+    if (typeof point === "string") {
+      status("Link chỉ có tên điểm đến. Mở Google Maps và sao chép vĩ độ, kinh độ của ghim.");
+      return;
+    }
+    $("destination").value = formatDestination(point);
+    sharedPending = launch.get("send") === "1";
+    status(channel ? "Đã đọc tọa độ từ link." : "Đã đọc tọa độ. Đang chờ kết nối ESP32.");
+    sendSharedDestination();
+  } catch (error) { status(error.message); }
+}
 
 function connection(message) {
   $("connection").textContent = message;
@@ -49,13 +74,7 @@ async function attach(candidate) {
     channel = await service.getCharacteristic(CHANNEL);
     connection("Đã kết nối VANDAT qua BLE.");
     startPhoneGps();
-    if (sharedPending) {
-      sharedPending = false;
-      try {
-        if (typeof destinationInput(shared) !== "string") $("route").requestSubmit();
-        else status("Link chỉ có tên địa điểm. Hãy dán tọa độ của điểm đó.");
-      } catch (error) { status(error.message); }
-    }
+    sendSharedDestination();
   } catch {
     channel = null;
     connection("Chưa kết nối được. Đưa iPhone gần ESP32 và thử lại.");
@@ -94,7 +113,7 @@ $("connect").onclick = async () => {
 };
 
 function coordinates(text) {
-  let value = text.trim();
+  let value = text.trim().replace(/^loc:\s*/i, "");
   if (value.startsWith("(") && value.endsWith(")")) value = value.slice(1, -1).trim();
   const match = value.match(/^([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)$/);
   if (!match) return null;
@@ -121,13 +140,18 @@ function destinationInput(text) {
     if (pin && coordinates(pin)) return coordinates(pin);
   }
   if (/^(?:www\.|maps\.)?google\.(?:com|com\.vn)$/.test(host)) {
-    const name = url.searchParams.get("destination") || url.searchParams.get("query") ||
-                 url.searchParams.get("q");
-    if (name) return coordinates(name) || name;
+    const name = url.searchParams.get("destination") || url.searchParams.get("daddr") ||
+                 url.searchParams.get("query") || url.searchParams.get("q");
+    if (name && coordinates(name)) return coordinates(name);
     const place = url.pathname.match(/\/maps\/(?:place|search)\/([^/]+)/);
     if (place) {
-      const marker = url.pathname.match(/!3d(-?[\d.]+)!4d(-?[\d.]+)/);
-      if (marker && coordinates(marker.slice(1).join(","))) return coordinates(marker.slice(1).join(","));
+      const data = decodeURIComponent(url.pathname) + " " + (url.searchParams.get("data") || "");
+      const marker = data.match(/!8m2!3d(-?[\d.]+)!4d(-?[\d.]+)/) ||
+                     data.match(/!3d(-?[\d.]+)!4d(-?[\d.]+)/);
+      const reverseMarker = data.match(/!2d(-?[\d.]+)!3d(-?[\d.]+)/);
+      if (marker && coordinates(marker[1]+","+marker[2])) return coordinates(marker[1]+","+marker[2]);
+      if (reverseMarker && coordinates(reverseMarker[2]+","+reverseMarker[1]))
+        return coordinates(reverseMarker[2]+","+reverseMarker[1]);
       const label = decodeURIComponent(place[1]).replace(/\+/g, " ");
       return coordinates(label) || label;
     }
@@ -136,6 +160,7 @@ function destinationInput(text) {
       const label = decodeURIComponent(directions[1]).replace(/\+/g, " ");
       return coordinates(label) || label;
     }
+    if (name) return name;
   }
   throw Error("Link này chưa có điểm đến đọc được. Dán tọa độ của điểm đến.");
 }
@@ -236,16 +261,24 @@ function sendPhoneGps() {
 }
 
 $("destination").oninput = () => { sharedPending = false; };
+$("destination").onchange = () => {
+  try {
+    const point = destinationInput($("destination").value.trim());
+    if (typeof point !== "string") $("destination").value = formatDestination(point);
+  } catch (error) { status(error.message); }
+};
 
 $("route").onsubmit = async event => {
   event.preventDefault();
   if (!channel || sending) return;
+  sharedPending = false;
   const ble = channel;
   sending = true;
   connection("Đã kết nối VANDAT qua BLE.");
   try {
     const target = destinationInput($("destination").value.trim());
     if (!target || typeof target === "string") throw Error("Nhập vĩ độ, kinh độ hoặc link có tọa độ.");
+    $("destination").value = formatDestination(target);
     if (controlWrite || gpsWrite) await (controlWrite || gpsWrite);
     const packet = new DataView(new ArrayBuffer(9));
     packet.setUint8(0, 5);
@@ -261,10 +294,13 @@ $("route").onsubmit = async event => {
     sending = false;
     connection(channel ? "Đã kết nối VANDAT qua BLE." : "Chưa kết nối BLE.");
     sendPhoneGps();
+    sendSharedDestination();
   }
 };
 
 connection(navigator.bluetooth ? "Chưa kết nối BLE." : "Hãy mở trang bằng Bluefy qua HTTPS.");
+acceptSharedDestination();
+window.addEventListener("hashchange", acceptSharedDestination);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) return;
   reconnect();
