@@ -7,6 +7,7 @@ const $ = id => document.getElementById(id);
 const status = message => { $("status").textContent = message; };
 let device, channel, connecting = false, sending = false;
 let gpsWatch = null, phoneFix = null, gpsWrite = null;
+let controlWrite = null, zoomTimer = null, previewBusy = false;
 
 const launch = new URLSearchParams(location.hash.slice(1));
 const shared = launch.get("destination") ||
@@ -18,10 +19,14 @@ function connection(message) {
   $("connection").textContent = message;
   $("connect").disabled = connecting || sending || Boolean(channel);
   $("send").disabled = !channel || sending;
+  for (const id of ["left", "ok", "right", "zoom"]) $(id).disabled = !channel || sending;
 }
 
 function disconnected() {
   channel = null;
+  clearTimeout(zoomTimer);
+  zoomTimer = null;
+  $("zoom").value = "0";
   if (gpsWatch !== null) navigator.geolocation.clearWatch(gpsWatch);
   gpsWatch = null;
   phoneFix = null;
@@ -135,6 +140,51 @@ function writeBle(ble, packet) {
   return ble.writeValueWithResponse ? ble.writeValueWithResponse(packet) : ble.writeValue(packet);
 }
 
+function sendControl(packet) {
+  if (!channel || sending) return Promise.resolve();
+  const ble = channel;
+  const previous = controlWrite || gpsWrite || Promise.resolve();
+  const command = previous.then(() => {
+    if (channel === ble) return writeBle(ble, packet);
+  }).catch(() => status("Chưa gửi được lệnh. Kiểm tra kết nối BLE."));
+  controlWrite = command;
+  command.finally(() => { if (controlWrite === command) controlWrite = null; });
+  return command;
+}
+
+for (const [id, code] of [["left", 1], ["right", 2], ["ok", 3]]) {
+  $(id).onclick = () => sendControl(Uint8Array.of(6, code));
+}
+
+function zoomPacket(opcode, value) {
+  const data = new DataView(new ArrayBuffer(3));
+  data.setUint8(0, opcode);
+  data.setInt16(1, value, true);
+  return data;
+}
+
+const zoom = $("zoom");
+zoom.oninput = () => {
+  if (!channel || zoomTimer !== null || previewBusy) return;
+  zoomTimer = setTimeout(() => {
+    zoomTimer = null;
+    previewBusy = true;
+    sendControl(zoomPacket(7, Number(zoom.value)))
+      .finally(() => { previewBusy = false; });
+  }, 70);
+};
+function finishZoom(cancelled) {
+  clearTimeout(zoomTimer);
+  zoomTimer = null;
+  const amount = Number(zoom.value);
+  zoom.value = "0";
+  if (!channel) return;
+  const step = cancelled || Math.abs(amount) < 12 ? 0 : Math.sign(amount);
+  sendControl(zoomPacket(8, step));
+}
+zoom.onchange = () => finishZoom(false);
+zoom.onpointercancel = () => finishZoom(true);
+
 function startPhoneGps() {
   if (gpsWatch !== null) return;
   if (!navigator.geolocation) {
@@ -165,7 +215,7 @@ function gpsPacket(coords) {
 }
 
 function sendPhoneGps() {
-  if (!channel || sending || gpsWrite || document.hidden || !phoneFix) return;
+  if (!channel || sending || gpsWrite || controlWrite || document.hidden || !phoneFix) return;
   if (Date.now() - phoneFix.timestamp > 12000) {
     $("gps").textContent = "Đang chờ cập nhật GPS iPhone…";
     return;
@@ -192,7 +242,7 @@ $("route").onsubmit = async event => {
   try {
     const target = destinationInput($("destination").value.trim());
     if (!target || typeof target === "string") throw Error("Nhập vĩ độ, kinh độ hoặc link có tọa độ.");
-    if (gpsWrite) await gpsWrite;
+    if (controlWrite || gpsWrite) await (controlWrite || gpsWrite);
     const packet = new DataView(new ArrayBuffer(9));
     packet.setUint8(0, 5);
     packet.setInt32(1, Math.round(target.lat * 1e7), true);

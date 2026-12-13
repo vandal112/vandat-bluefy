@@ -15,10 +15,12 @@
     button{margin-top:10px;min-height:48px;cursor:pointer}
     button:disabled{opacity:.55;cursor:default}
     .primary{background:#76e1fb;color:#07151e;border:0;font-weight:700}
+    .remote{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+    input[type=range]{accent-color:#76e1fb;touch-action:pan-y;margin:0;min-height:44px}
     output{display:block;padding:12px 0;color:#a9d8e6;min-height:1.5em}
     small{color:#acbbcb}
   </style>
-  <script defer src="app.js?v=5"></script>
+  <script defer src="app.js?v=6"></script>
 </head>
 <body>
 <main>
@@ -26,6 +28,13 @@
   <button id="connect" type="button">Kết nối ESP32</button>
   <output id="connection">Đang kiểm tra Bluetooth…</output>
   <output id="gps" aria-live="polite">GPS chưa kết nối.</output>
+  <div class="remote" aria-label="Điều khiển màn hình">
+    <button id="left" type="button" disabled>← Trái</button>
+    <button id="ok" type="button" disabled>OK</button>
+    <button id="right" type="button" disabled>Phải →</button>
+  </div>
+  <label for="zoom">Thu nhỏ − / + Phóng to</label>
+  <input id="zoom" type="range" min="-100" max="100" step="1" value="0" disabled>
   <form id="route">
     <label for="destination">Điểm đến</label>
     <input id="destination" placeholder="Vĩ độ, kinh độ hoặc link có tọa độ" required>
