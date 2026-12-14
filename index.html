@@ -7,43 +7,53 @@
   <title>VANDAT · Dẫn đường</title>
   <style>
     :root{color-scheme:dark;font:17px system-ui;background:#0c1117;color:#f0f4fa}
-    body{margin:0;padding:28px 18px}
+    body{margin:0;padding:32px 16px;background:radial-gradient(ellipse at top,#19303a,transparent 500px)}
     main{max-width:480px;margin:auto}
-    h1{font-size:30px;margin:24px 0}
-    label{display:block;margin:18px 0 7px}
-    input,select,button{box-sizing:border-box;width:100%;border:1px solid #46546b;border-radius:9px;padding:12px;font:inherit;background:#151e29;color:inherit}
+    header{padding:8px 4px 19px}
+    h1{font-size:clamp(2rem,10vw,3.4rem);font-style:italic;line-height:1;margin:0;letter-spacing:-.06em}
+    h1 span{color:#6ce8d1}
+    header p{margin:7px 0 0;color:#adc4ce}
+    .panel{background:#131d27;border:1px solid #344452;border-radius:16px;padding:15px;margin-bottom:12px}
+    label{display:block;margin:0 0 7px;font-weight:650}
+    input,button{box-sizing:border-box;width:100%;border:1px solid #46546b;border-radius:9px;padding:12px;font:inherit;background:#1c2935;color:inherit}
     button{margin-top:10px;min-height:48px;cursor:pointer}
     button:disabled{opacity:.55;cursor:default}
-    .primary{background:#76e1fb;color:#07151e;border:0;font-weight:700}
+    .primary{background:#6ce8d1;color:#07151e;border:0;font-weight:750}
+    #connect{margin:0}
     .remote{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
     input[type=range]{accent-color:#76e1fb;touch-action:pan-y;margin:0;min-height:44px}
     output{display:block;padding:12px 0;color:#a9d8e6;min-height:1.5em}
-    small{color:#acbbcb}
-    a{color:#76e1fb}
+    #gps{padding-top:0}
+    #status:empty{display:none}
+    .zoom{margin-top:15px}
+    a{color:#8ce8d9}
   </style>
   <script defer src="app.js?v=9"></script>
 </head>
 <body>
 <main>
-  <h1>VANDAT · Dẫn đường</h1>
-  <button id="connect" type="button">Kết nối ESP32</button>
-  <output id="connection">Đang kiểm tra Bluetooth…</output>
-  <output id="gps" aria-live="polite">GPS chưa kết nối.</output>
-  <div class="remote" aria-label="Điều khiển màn hình">
-    <button id="left" type="button" disabled>← Trái</button>
-    <button id="ok" type="button" disabled>OK</button>
-    <button id="right" type="button" disabled>Phải →</button>
-  </div>
-  <label for="zoom">Thu nhỏ − / + Phóng to</label>
-  <input id="zoom" type="range" min="-100" max="100" step="1" value="0" disabled>
-  <form id="route">
+  <header><h1>VAN<span>DAT</span></h1><p>Dẫn đường xe máy</p></header>
+  <section class="panel" aria-label="Kết nối">
+    <button id="connect" type="button">Kết nối ESP32</button>
+    <output id="connection">Đang kiểm tra Bluetooth…</output>
+    <output id="gps" aria-live="polite">GPS chưa kết nối.</output>
+  </section>
+  <form id="route" class="panel">
     <label for="destination">Điểm đến</label>
     <input id="destination" placeholder="(vĩ độ, kinh độ) hoặc link Google Maps" required>
     <button id="send" class="primary" disabled>Gửi điểm đến</button>
+    <output id="status" role="status" aria-live="polite"></output>
   </form>
-  <output id="status" role="status" aria-live="polite"></output>
+  <section class="panel" aria-label="Điều khiển màn hình">
+    <div class="remote">
+      <button id="left" type="button" disabled>← Trái</button>
+      <button id="ok" type="button" disabled>OK</button>
+      <button id="right" type="button" disabled>Phải →</button>
+    </div>
+    <label class="zoom" for="zoom">Thu nhỏ − / + Phóng to</label>
+    <input id="zoom" type="range" min="-100" max="100" step="1" value="0" disabled>
+  </section>
   <p><a href="Gui-den-VANDAT.shortcut" download="Gui den VANDAT.shortcut">Cài Phím tắt chia sẻ từ Google Maps</a></p>
-  <small>ESP32 dùng dữ liệu đường trên thẻ SD để tính tuyến đến đích.</small>
 </main>
 </body>
 </html>
